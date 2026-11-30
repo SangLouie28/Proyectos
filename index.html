@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fuegos artificiales ASCII 3D</title>
+<style>
+:root{box-sizing:border-box;color-scheme:light;--bg:#dfe3ee;--fg:#1a2036;--pan:#cdd3e4;--ac:#b3261e;
+padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#05060d;--fg:#d8def2;--pan:#141a30;--ac:#ff8a6b}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#05060d;--fg:#d8def2;--pan:#141a30;--ac:#ff8a6b}
+*,*::before,*::after{box-sizing:inherit}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 ui-monospace,Menlo,Consolas,monospace}
+body{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:12px}
+#stage{position:relative;width:100%;max-width:900px}
+canvas{display:block;width:100%;height:auto;aspect-ratio:720/560;background:#02030a;border-radius:6px}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+background:rgba(2,3,10,.82);border-radius:6px;text-align:center;padding:16px;color:#e6ebff}
+#ov h1{margin:0;font-size:clamp(20px,5vw,34px);letter-spacing:.02em}
+#ov p{margin:0;max-width:34ch;opacity:.8}
+button{font:inherit;color:var(--fg);background:var(--pan);border:1px solid color-mix(in srgb,var(--fg) 30%,transparent);
+padding:9px 16px;border-radius:6px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+#ov button.go{background:#ff8a6b;color:#1a0a05;border:0;font-weight:700;padding:12px 22px}
+#bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+small{opacity:.7;text-align:center}
+</style>
+</head>
+<body>
+<div id="stage">
+ <canvas id="c" width="720" height="560" aria-label="Fuegos artificiales dibujados con caracteres"></canvas>
+ <div id="ov">
+  <h1>Fuegos artificiales</h1>
+  <p id="msg">Un espectáculo de 48 segundos dibujado con caracteres en 3D, con sonido en estéreo.</p>
+  <button class="go" id="go1">Empezar con sonido</button>
+  <button id="go0">Empezar sin sonido</button>
+ </div>
+</div>
+<div id="bar">
+ <button id="bp">Pausa</button><button id="br">Reiniciar</button><button id="bm">Silenciar</button>
+</div>
+<small>Espacio: pausa · R: reiniciar · M: silencio</small>
+<script>
+const W=720,H=560,CW=5,CH=7,COLS=144,ROWS=80,N=COLS*ROWS,T=48,SR=22050;
+const CAM=17,FOC=765,TILT=.06,YL=1.5,WATER=-1.2;
+let seed=5;
+function rnd(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+const U=(a,b)=>a+(b-a)*rnd(), G=()=>Math.sqrt(-2*Math.log(1-rnd()))*Math.cos(6.2832*rnd());
+const PAL=[[255,70,60],[255,190,60],[80,200,255],[120,255,140],[255,90,220],[190,120,255],[255,255,255],[255,140,40]];
+const sd=()=>{const x=G(),y=G(),z=G(),m=Math.hypot(x,y,z);return[x/m,y/m,z/m]};
+
+/* ---------- escena estática ---------- */
+const stars=[],sph=[],sf=[],moon=[],body=[],win=[],water=[],wph=[];
+for(let i=0;i<320;i++){stars.push(U(-30,30),U(4.5,20),-35);sph.push(U(0,6.28));sf.push(U(.8,3))}
+while(moon.length<1900*3){const x=U(-2.2,2.2),y=U(-2.2,2.2);
+ if(Math.hypot(x,y)<2.2&&Math.hypot(x-.9,y-.5)>1.9)moon.push(x-10.5,y+13.5,-30)}
+for(let x=-24;x<24;){
+ const w=U(.9,2.1),h=U(.7,2.8)*(1+.5*Math.exp(-((x/9)**2))),d=U(.8,1.4),z=U(-12,-7),cx=x+w/2,cy=WATER+h/2;
+ const n=(w*h*35+120)|0,A=[h*d,h*d,w*d,w*d,w*h,w*h],S=A.reduce((a,b)=>a+b);
+ for(let i=0;i<n;i++){let r=rnd()*S,f=0;while(r>A[f]&&f<5)r-=A[f++];
+  const p=[U(-.5,.5)*w,U(-.5,.5)*h,U(-.5,.5)*d],ax=f>>1;p[ax]=(f&1?1:-1)*[w,h,d][ax]/2;
+  body.push(cx+p[0],cy+p[1],z+p[2])}
+ for(let wy=.25;wy<h-.15;wy+=.34)for(let wx=.2;wx<w-.1;wx+=.28)if(rnd()<.42)
+  for(let k=0;k<2;k++)win.push(x+wx+U(-.04,.04),WATER+wy+U(-.04,.04),z+d/2+.01);
+ x+=w+U(-.1,.25)}
+for(let i=0;i<9000;i++){water.push(U(-20,20),WATER,U(-12,9));wph.push(U(0,6.28))}
+
+/* ---------- cohetes ---------- */
+function shell(kind,tl,B){
+ const tf=U(1.15,1.6);B=B||[U(-5.5,5.5),U(2.2,5),U(-5,.5)];
+ const L=[B[0]*.5+U(-.5,.5),WATER,B[2]],i1=rnd()*8|0,c1=PAL[i1],c2=PAL[(i1+1+(rnd()*7|0))%8];
+ let k=1.7,g=.9,st=0,gain=1;const v=[],col=[],life=[];
+ const P=(d,s,c,l)=>{v.push(d[0]*s,d[1]*s,d[2]*s);col.push(c[0],c[1],c[2]);life.push(l)};
+ const WH=[255,255,255];
+ if(kind=="sphere")for(let i=0;i<1500;i++)P(sd(),3.3*(1-.18*rnd()**2),rnd()<.12?WH:c1,U(2.1,3));
+ else if(kind=="double"){for(let i=0;i<700;i++)P(sd(),1.9,c2,U(2.1,3));for(let i=0;i<1000;i++)P(sd(),3.4,c1,U(2.1,3));gain=1.05}
+ else if(kind=="ring"){const n=sd();let a=sd();const dp=a[0]*n[0]+a[1]*n[1]+a[2]*n[2];a=a.map((x,i)=>x-n[i]*dp);
+  const m=Math.hypot(...a),e1=a.map(x=>x/m),e2=[n[1]*e1[2]-n[2]*e1[1],n[2]*e1[0]-n[0]*e1[2],n[0]*e1[1]-n[1]*e1[0]];
+  for(let i=0;i<1300;i++){const t=U(0,6.283),c=Math.cos(t),s=Math.sin(t);P([c*e1[0]+s*e2[0],c*e1[1]+s*e2[1],c*e1[2]+s*e2[2]],3.4*(1+.03*G()),c1,U(2.2,3))}
+  for(let i=0;i<300;i++)P(sd(),1.2,WH,U(2.2,3));gain=.85}
+ else if(kind=="willow"){for(let i=0;i<1500;i++)P(sd(),2.6*(.6+.4*Math.sqrt(rnd())),[255,150+60*rnd(),40+30*rnd()],U(3.2,3.6));k=1;g=1.4;gain=.8}
+ else if(kind=="crackle"){for(let i=0;i<1400;i++)P(sd(),3,rnd()<.5?WH:c1,U(2.4,3));st=1;gain=.9}
+ else{for(let i=0;i<2300;i++){const o=i<1500,t=U(0,6.283),s=(o?1:.55)*(1+.02*G());
+  P([16*Math.sin(t)**3/17*s,((13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))/17+.12)*s,G()*.02],4.8,o?[255,60,110]:[255,190,210],U(2.8,3.1))}
+  k=1.8;g=.5;st=1;gain=1.1}
+ const n=life.length,ac=[0,0,0];for(let i=0;i<n;i++)for(let j=0;j<3;j++)ac[j]+=col[i*3+j]/n;
+ return{kind,tl,tf,tb:tl+tf,L,B,k,g,st,gain,v:Float32Array.from(v),col:Float32Array.from(col),life:Float32Array.from(life),
+  ph:Float32Array.from(life,()=>U(0,6.28)),n,ml:Math.max(...life),ac,pan:Math.max(-1,Math.min(1,B[0]/6))}}
+const shells=[];
+{const pool=["sphere","double","ring","willow","crackle","sphere","double"];
+ for(let t=1;t<41.4;){let gap,c=1;if(t<22)gap=U(2,2.8);else if(t<36){gap=U(1,1.5);if(rnd()<.5)c=2}else gap=U(.3,.45);
+  for(let i=0;i<c;i++)shells.push(shell(pool[rnd()*7|0],t+U(0,.35)));t+=gap}
+ shells.push(shell("heart",41.6,[0,3.4,-1]),shell("willow",42.3,[-3.5,3.8,-2]),shell("willow",42.4,[3.5,3.8,-2]));
+ shells.sort((a,b)=>a.tl-b.tl)}
+const jit=Float32Array.from({length:42},(_,i)=>G()*.035*((i/3|0)/13));
+
+/* ---------- render ---------- */
+const cv=document.getElementById("c"),cx=cv.getContext("2d");
+const bg=document.createElement("canvas");bg.width=W;bg.height=H;
+{const b=bg.getContext("2d");let g=b.createLinearGradient(0,0,0,336);g.addColorStop(0,"rgb(2,4,14)");g.addColorStop(.7,"rgb(9,12,34)");g.addColorStop(1,"rgb(16,20,52)");
+ b.fillStyle=g;b.fillRect(0,0,W,336);g=b.createLinearGradient(0,336,0,H);g.addColorStop(0,"rgb(7,16,42)");g.addColorStop(1,"rgb(3,8,24)");b.fillStyle=g;b.fillRect(0,336,W,H-336)}
+const MAXP=330000,PX=new Float32Array(MAXP),PY=new Float32Array(MAXP),PZ=new Float32Array(MAXP),
+ CR=new Float32Array(MAXP),CG=new Float32Array(MAXP),CB=new Float32Array(MAXP),BR=new Float32Array(MAXP);
+const AI=new Float32Array(N),AR=new Float32Array(N),AG=new Float32Array(N),AB=new Float32Array(N);
+const RAMP=".:+=%&*#@";let np=0,tNow=0;
+function add(x,y,z,r,g,b,br,m){
+ if(np>=MAXP-1)return;PX[np]=x;PY[np]=y;PZ[np]=z;CR[np]=r;CG[np]=g;CB[np]=b;BR[np++]=br;
+ if(m){const yy=2*WATER-y;PX[np]=x+.06*Math.sin(5*yy+2.5*tNow);PY[np]=yy;PZ[np]=z;CR[np]=r;CG[np]=g;CB[np]=b;BR[np++]=br*m}}
+function frame(t){
+ tNow=t;np=0;const ft=[0,0,0];
+ for(const s of shells){
+  if(t<s.tl||t>s.tb+s.ml)continue;
+  if(t<s.tb){const sp=(t-s.tl)/s.tf;
+   for(let j=0;j<14;j++){const sj=sp-j*.03;if(sj<0)break;const e=1-(1-sj)**2;
+    add(s.L[0]+(s.B[0]-s.L[0])*e+jit[j*3],s.L[1]+(s.B[1]-s.L[1])*e+jit[j*3+1],s.L[2]+(s.B[2]-s.L[2])*e+jit[j*3+2],255,200,120,1.1*(1-j/14)**1.5,.3)}
+   continue}
+  const a0=t-s.tb;
+  if(a0<2){const f=s.gain*Math.exp(-a0*3)/255;ft[0]+=s.ac[0]*f;ft[1]+=s.ac[1]*f;ft[2]+=s.ac[2]*f}
+  const wts=[1,.5,.22];
+  for(let j=0;j<3;j++){const a=a0-j*.05;if(a<=0)continue;
+   const d=(1-Math.exp(-s.k*a))/s.k,fl=s.g/s.k*(a-d),pk=1.2*Math.exp(-a*10),w=wts[j];
+   for(let i=0;i<s.n;i++){const l=s.life[i];if(a>=l)continue;const y=s.B[1]+s.v[i*3+1]*d-fl;if(y<=WATER)continue;
+    const u=a/l;let tw=.75+.25*Math.sin(a*28+s.ph[i]);if(s.st&&a>1)tw=Math.sin(a*55+s.ph[i])>.2?1:.15;
+    add(s.B[0]+s.v[i*3]*d,y,s.B[2]+s.v[i*3+2]*d,s.col[i*3],s.col[i*3+1]*(1-.25*u),s.col[i*3+2]*(1-.5*u),(1-u)**1.3*tw*w*(1+pk),.3)}}}
+ const fm=Math.min(1.5,Math.max(ft[0],ft[1],ft[2])),mx=Math.min(1,fm)*.7,tn=ft.map(v=>Math.min(255,v*255));
+ const mixc=(c,i)=>c[i]*(1-mx)+tn[i]*mx;
+ // estático
+ const star=stars.length/3;for(let i=0;i<star;i++)add(stars[i*3],stars[i*3+1],stars[i*3+2],225,235,255,.12+.3*(.5+.5*Math.sin(t*sf[i]+sph[i])),0);
+ for(let i=0;i<moon.length;i+=3)add(moon[i],moon[i+1],moon[i+2],235,235,205,.05,0);
+ const wc=[25,60,130].map((_,i)=>mixc([25,60,130],i));
+ for(let i=0;i<9000;i++)add(water[i*3],WATER,water[i*3+2],wc[0],wc[1],wc[2],(.06+.06*Math.sin(t*1.7+wph[i]))*(1+1.8*fm),0);
+ const bc=[0,1,2].map(i=>mixc([60,70,120],i)),bb=.1+.35*Math.min(1,fm);
+ for(let i=0;i<body.length;i+=3)add(body[i],body[i+1],body[i+2],bc[0],bc[1],bc[2],bb,.35);
+ for(let i=0;i<win.length;i+=3)add(win[i],win[i+1],win[i+2],255,205,120,.3,.35);
+ // proyección y acumulación
+ const ang=.25*Math.sin(6.2832*t/T*2),ca=Math.cos(ang),sa=Math.sin(ang),ct=Math.cos(TILT),st2=Math.sin(TILT);
+ AI.fill(0);AR.fill(0);AG.fill(0);AB.fill(0);
+ for(let i=0;i<np;i++){const b=BR[i];if(b<.001)continue;
+  const x=PX[i]*ca+PZ[i]*sa,z=-PX[i]*sa+PZ[i]*ca,y=PY[i]-YL,yy=y*ct-z*st2,zz=y*st2+z*ct,k=FOC/(CAM-zz);
+  const sx=W/2+x*k,sy=H/2-yy*k;if(sx<0||sx>=W||sy<0||sy>=H)continue;
+  const c=((sy/CH)|0)*COLS+((sx/CW)|0);AI[c]+=b;AR[c]+=CR[i]*b;AG[c]+=CG[i]*b;AB[c]+=CB[i]*b}
+ cx.globalCompositeOperation="source-over";cx.drawImage(bg,0,0);
+ cx.font="bold 8px ui-monospace,Menlo,Consolas,monospace";cx.textAlign="center";cx.textBaseline="middle";
+ for(let c=0;c<N;c++){const I=AI[c];if(I<=.03)continue;
+  const vb=Math.min(1,.45+.55*Math.min(1,I*.9)),wh=Math.min(1,Math.max(0,(I-2.5)/3))*.6;
+  let r=AR[c]/I*vb,g=AG[c]/I*vb,b=AB[c]/I*vb;r+=(255-r)*wh;g+=(255-g)*wh;b+=(255-b)*wh;
+  const x=(c%COLS)*CW,y=((c/COLS)|0)*CH;
+  cx.fillStyle=`rgb(${r*.2|0},${g*.2|0},${b*.2|0})`;cx.fillRect(x,y,CW,CH);
+  cx.fillStyle=`rgb(${r|0},${g|0},${b|0})`;cx.fillText(RAMP[Math.min(8,(9*(1-Math.exp(-.9*I)))|0)],x+CW/2,y+CH/2+.5)}
+ cx.globalCompositeOperation="lighter";cx.fillStyle=`rgb(${ft[0]*25|0},${ft[1]*25|0},${ft[2]*25|0})`;cx.fillRect(0,0,W,H);
+}
+
+/* ---------- audio ---------- */
+function buildAudio(ctx){
+ const n=T*SR,L=new Float32Array(n),R=new Float32Array(n);
+ const noise=m=>Float32Array.from({length:m},()=>(rnd()*2-1)*1.73);
+ const lp=(x,k)=>{const m=x.length,o=new Float32Array(m);let s=0;for(let i=0;i<k;i++)s+=x[i];for(let i=0;i<m;i++){o[i]=s/k;s+=x[(i+k)%m]-x[i]}return o};
+ const q=f=>Math.max(1,Math.round(f*T))/T,P2=2*Math.PI;
+ const put=(sig,t0,pan,gain)=>{const i0=Math.floor(t0*SR),gl=Math.cos((pan+1)*Math.PI/4)*gain,gr=Math.sin((pan+1)*Math.PI/4)*gain;
+  for(let i=0;i<sig.length&&i0+i<n;i++){L[i0+i]+=sig[i]*gl;R[i0+i]+=sig[i]*gr}};
+ const sea=lp(noise(n),150),sm=x=>x*x*(3-2*x),cl=x=>Math.max(0,Math.min(1,x)),
+  pads=[[55,.5],[82.5,.35],[110,.3],[164.8,.18],[220,.12],[261.6,.08]];
+ for(let i=0;i<n;i++){const t=i/SR,sw=sm(cl((t-34)/8))*(1-sm(cl((t-44)/4)));let pd=0;
+  for(let j=0;j<6;j++)pd+=pads[j][1]*Math.sin(P2*q(pads[j][0])*t+j)*(.65+.35*Math.sin(P2*q(.125+.04*j)*t+j*1.7));
+  pd*=.03*(.55+.9*sw);const se=sea[i]*(.55+.45*Math.sin(P2*q(.18)*t))*1.3;
+  const g1=cl(4*Math.sin(P2*q(2)*t))*cl(4*Math.sin(P2*q(38)*t)),g2=cl(4*Math.sin(P2*q(1.7)*t))*cl(4*Math.sin(P2*q(41)*t));
+  L[i]=se+pd+Math.sin(P2*q(4300)*t)*g1*.01;R[i]=se+pd+Math.sin(P2*q(4100)*t)*g2*.01}
+ for(const s of shells){
+  let m=Math.floor(s.tf*SR),hn=lp(noise(m),5),w=new Float32Array(m),ph=0;
+  for(let i=0;i<m;i++){const u=i/SR/s.tf,at=Math.min(1,i/SR*30);ph+=P2*(450+1500*u**1.6)/SR;
+   w[i]=Math.sin(ph)*.1*at*(.4+.6*u)+hn[i]*(.1+.35*u)*at*1.5}
+  put(w,s.tl,s.pan*.6,.9);
+  m=Math.floor(2.4*SR);const bn=lp(noise(m),30),cn=noise(m),b=new Float32Array(m);
+  for(let i=0;i<m;i++){const t=i/SR;b[i]=.9*Math.sin(P2*(36*t+10*(1-Math.exp(-6*t))))*Math.exp(-t*2)+bn[i]*Math.exp(-t*3.2)*4+cn[i]*Math.exp(-t*30)*.8}
+  const tb=s.tb+.1;put(b,tb,s.pan,s.gain);
+  const cnt={crackle:110,heart:70,willow:50}[s.kind]||28,cr=new Float32Array(3*SR+100);
+  for(let c=0;c<cnt;c++){const i0=Math.floor((.15+2.6*rnd()**1.5)*SR),a=rnd()**2;for(let j=0;j<90;j++)cr[i0+j]+=a*G()*Math.exp(-j/9)*1.2}
+  put(cr,tb,s.pan,.35*s.gain)}
+ let pk=0;for(let i=0;i<n;i++)pk=Math.max(pk,Math.abs(L[i]),Math.abs(R[i]));
+ const th=Math.tanh(1.6),buf=ctx.createBuffer(2,n,SR),a=buf.getChannelData(0),b2=buf.getChannelData(1);
+ for(let i=0;i<n;i++){a[i]=Math.tanh(1.6*L[i]/pk*.95)/th*.9;b2[i]=Math.tanh(1.6*R[i]/pk*.95)/th*.9}
+ return buf}
+
+/* ---------- control ---------- */
+let ctx,buf,gain,src,base=0,paused=false,muted=false,running=false;
+const $=id=>document.getElementById(id);
+function startSrc(off){if(src)try{src.stop()}catch(e){}
+ src=ctx.createBufferSource();src.buffer=buf;src.loop=true;src.connect(gain);src.start(0,off);base=ctx.currentTime-off}
+function begin(sound){
+ $("go1").disabled=$("go0").disabled=true;$("msg").textContent="Preparando el espectáculo y el sonido…";
+ setTimeout(()=>{ctx=new (window.AudioContext||window.webkitAudioContext)();buf=buildAudio(ctx);
+  gain=ctx.createGain();gain.connect(ctx.destination);muted=!sound;gain.gain.value=muted?0:1;
+  $("bm").textContent=muted?"Activar sonido":"Silenciar";
+  ctx.resume();startSrc(0);$("ov").style.display="none";running=true;requestAnimationFrame(loop)},60)}
+function loop(){if(!running)return;if(!paused)frame(((ctx.currentTime-base)%T+T)%T);requestAnimationFrame(loop)}
+function pause(){paused=!paused;paused?ctx.suspend():ctx.resume();$("bp").textContent=paused?"Seguir":"Pausa"}
+function restart(){startSrc(0);if(paused)pause();frame(0)}
+function mute(){muted=!muted;gain.gain.value=muted?0:1;$("bm").textContent=muted?"Activar sonido":"Silenciar"}
+$("go1").onclick=()=>begin(true);$("go0").onclick=()=>begin(false);
+$("bp").onclick=()=>running&&pause();$("br").onclick=()=>running&&restart();$("bm").onclick=()=>running&&mute();
+addEventListener("keydown",e=>{if(!running)return;const k=e.key.toLowerCase();if(k==" "){e.preventDefault();pause()}else if(k=="r")restart();else if(k=="m")mute()});
+tNow=20;frame(20);
+</script>
+</body>
+</html>
