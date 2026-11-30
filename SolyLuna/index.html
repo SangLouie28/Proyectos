@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sol y Luna ASCII 3D</title>
+<style>
+html,body{margin:0;height:100%;background:#010207;color:#9ab;font-family:Consolas,monospace}
+#w{position:relative;max-width:960px;margin:0 auto;top:50%;transform:translateY(-50%)}
+canvas{width:100%;display:block;image-rendering:pixelated;background:#000}
+#cap{position:absolute;left:0;right:0;bottom:4%;text-align:center;font-size:clamp(11px,2.4vw,18px);opacity:0;color:#ffe;pointer-events:none}
+#ov{position:fixed;inset:0;background:#010207;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:9;text-align:center;padding:20px}
+button{font:inherit;font-size:18px;padding:10px 28px;background:#14213d;color:#ffd770;border:1px solid #ffd770;border-radius:6px;cursor:pointer}
+button:disabled{opacity:.4}
+#hint{font-size:12px;text-align:center;margin-top:6px;opacity:.7}
+</style>
+</head>
+<body>
+<div id="ov"><h2 style="color:#ffd770;margin:0">SOL Y LUNA</h2><div id="msg">Creando el universo...</div><button id="go" disabled>Entrar (con sonido)</button><div style="font-size:12px;opacity:.7">ESPACIO pausa · R reinicia · M silencio</div></div>
+<div id="w"><canvas id="c" width="720" height="560"></canvas><div id="cap">brilla para siempre</div><div id="hint">ESPACIO pausa · R reinicia · M silencio · toca la imagen para pausar</div></div>
+<script>
+const W=720,H=560,CW=5,CH=7,COLS=144,ROWS=80,N=COLS*ROWS,T=48,SR=22050,WT=2*Math.PI/T;
+const CAM=17,FOCAL=765,S0=4.9,RS=2.1,RM=1.9,RO=2.35,ZS=-1,ZM=1,BURST=36.6;
+const M=Math,PI2=M.PI*2;
+function mb32(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=M.imul(a^a>>>15,1|a);t=t+M.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const rn=mb32(31),U=(a=0,b=1)=>a+(b-a)*rn(),G=()=>M.sqrt(-2*M.log(1-rn()))*M.cos(PI2*rn()),CL=(x,a,b)=>x<a?a:x>b?b:x;
+const sm=x=>{x=CL(x,0,1);return x*x*(3-2*x)};
+const sep=t=>S0*(t<30?1-sm((t-3)/21):sm((t-39.5)/6.5));
+const cover=t=>sm((RS+RM-2*sep(t))/((RS+RM)*.9));
+const fuse=t=>sm((t-31)/2.5)*(1-sm((t-39)/1.5));
+const flash=t=>t<BURST?sm((t-35.6)/1):M.exp(-(t-BURST)*2.2);
+const SUN_CORE=[255,245,190],SUN_LIMB=[255,120,35],MOON_C=[165,195,250],GOLD=[255,215,110],BLUE=[110,180,255],STAR_C=[215,230,255];
+const RI=n=>M.floor(rn()*n);
+function dirs(n){const a=new Float32Array(3*n);for(let i=0;i<n;i++){const x=G(),y=G(),z=G(),l=M.hypot(x,y,z);a[3*i]=x/l;a[3*i+1]=y/l;a[3*i+2]=z/l}return a}
+function lonlat(d,n){const lo=new Float32Array(n),la=new Float32Array(n);for(let i=0;i<n;i++){lo[i]=M.atan2(d[3*i+2],d[3*i]);la[i]=M.asin(d[3*i+1])}return[lo,la]}
+const arr=(n,f)=>Float32Array.from({length:n},f);
+
+// ---------- escena ----------
+const S={};
+function build(){
+ let n=300;S.stx=arr(n,()=>U(-42,42));S.sty=arr(n,()=>U(-24,24));S.stph=arr(n,()=>U(0,6.28));S.stf=arr(n,()=>PI2*(3+RI(27))/T);S.big=arr(n,()=>rn()<.25?1:0);
+ n=900;S.dx=arr(n,()=>U(-42,42));S.dy=arr(n,()=>U(-24,24));S.dph=arr(n,()=>U(0,6.28));
+ n=5000;S.nx=new Float32Array(n);S.ny=new Float32Array(n);S.nc=[];S.nph=arr(n,()=>U(0,6.28));
+ for(let i=0;i<n;i++){const u=G()*14,v=G()*3.4,a=-.5,m=rn();S.nx[i]=u*M.cos(a)-v*M.sin(a);S.ny[i]=u*M.sin(a)+v*M.cos(a);S.nc.push([120*m+60*(1-m),70*m+140*(1-m),200])}
+ n=15000;S.n=n;S.sd=dirs(n);S.md=dirs(n);[S.slo,S.sla]=lonlat(S.sd,n);[S.mlo,S.mla]=lonlat(S.md,n);
+ const cr=new Float32Array(n).fill(1),md=S.md;
+ const crater=(rad,k0,k1)=>{const c=dirs(1),cs=M.cos(rad);for(let i=0;i<n;i++)if(md[3*i]*c[0]+md[3*i+1]*c[1]+md[3*i+2]*c[2]>cs)cr[i]*=U(k0,k1)};
+ for(let i=0;i<38;i++)crater(U(.1,.35),.45,.8);
+ for(let i=0;i<5;i++)crater(U(.5,.85),.7,.7);
+ S.mcr=cr;
+ n=4200;const rays=arr(14,()=>U(0,PI2));
+ S.cu=arr(n,()=>M.pow(rn(),1.7));S.cang=arr(n,()=>rn()<.4?rays[RI(14)]+G()*.05:U(0,PI2));S.cph=arr(n,()=>U(0,6.28));S.cwf=arr(n,()=>PI2*(2+RI(10))/T);S.cwf2=arr(n,()=>PI2*(6+RI(24))/T);
+ n=620;S.oth=arr(n,()=>U(0,6.28));S.or=arr(n,()=>U(1.25,1.95)*RO);S.ow=arr(n,()=>(1+RI(3))*(rn()<.5?-1:1)*WT*3);S.otl=arr(n,()=>U(-.8,.8));S.oph=arr(n,()=>U(0,6.28));S.oc=arr(n,()=>rn()<.5?0:1);
+ S.rg=arr(300,()=>U(0,PI2));
+ n=1100;S.spd=dirs(n);S.spv=arr(n,()=>U(.8,4.2));S.spl=arr(n,()=>U(2,3.5));S.spph=arr(n,()=>U(0,6.28));S.spc=arr(n,()=>rn()<.4?2:(rn()<.5?0:1));
+ n=800;S.ind=dirs(n);S.inph=arr(n,()=>rn());S.inc=arr(n,()=>rn()<.5?0:1);
+}
+
+// ---------- render ----------
+const GR={".":[".....",".....",".....",".....",".....","..##.","..##."],":":[".....","..##.","..##.",".....","..##.","..##.","....."],"+":[".....","..#..","..#..","#####","..#..","..#..","....."],"=":[".....",".....","#####",".....","#####",".....","....."],"%":["##..#","##..#","...#.","..#..",".#...","#..##","#..##"],"&":[".##..","#..#.","#.#..",".#...","#.#.#","#..#.",".##.#"],"*":[".....","#.#.#",".###.","#####",".###.","#.#.#","....."],"#":[".#.#.",".#.#.","#####",".#.#.","#####",".#.#.",".#.#."],"@":[".###.","#...#","#.###","#.#.#","#.###","#....",".###."]};
+const GL=[...".:+=%&*#@"].map(ch=>Uint8Array.from(GR[ch].join("").split("").map(c=>c=="#"?1:0)));
+const cv_=document.getElementById("c"),ctx=cv_.getContext("2d"),imgd=ctx.createImageData(W,H),px=imgd.data;
+const AI=new Float32Array(N),AR=new Float32Array(N),AG=new Float32Array(N),AB=new Float32Array(N);
+let CA=1,SA=0,occ=[];
+function plot(X,Y,r,g,b,br){
+ if(!(br>.001))return;
+ for(let i=0;i<occ.length;i++){const o=occ[i];if(M.hypot(X-o[0],Y-o[1])<=o[2]*.985)return}
+ const cx=M.floor(X/CW),cy=M.floor(Y/CH);if(cx<0||cx>=COLS||cy<0||cy>=ROWS)return;
+ const k=cy*COLS+cx;AI[k]+=br;AR[k]+=r*br;AG[k]+=g*br;AB[k]+=b*br}
+function P(x,y,z,r,g,b,br){const xr=CA*x+SA*z,zr=-SA*x+CA*z,k=FOCAL/(CAM-zr);plot(W/2+xr*k,H/2-y*k,r,g,b,br)}
+function disc(x,y,z,R){const xr=CA*x+SA*z,zr=-SA*x+CA*z,k=FOCAL/(CAM-zr);return[W/2+xr*k,H/2-y*k,R*k]}
+
+function render(t,angle){
+ CA=M.cos(angle);SA=M.sin(angle);AI.fill(0);AR.fill(0);AG.fill(0);AB.fill(0);
+ const s=sep(t),cv=cover(t),f=fuse(t),fl=flash(t),Rm=RM+(RO-RM)*f;
+ const sc=[-s,0,ZS],mc=[s,0,ZM];
+ const sunD=disc(sc[0],0,ZS,RS),moonD=disc(mc[0],0,ZM,Rm);
+ // estrellas
+ occ=[sunD,moonD];
+ for(let i=0;i<300;i++){
+  const xr=CA*S.stx[i]+SA*-40,zr=-SA*S.stx[i]+CA*-40,k=FOCAL/(CAM-zr),X=W/2+xr*k,Y=H/2-S.sty[i]*k;
+  const tw=.2+.75*M.pow(.5+.5*M.sin(t*S.stf[i]+S.stph[i]),2);
+  plot(X,Y,215,230,255,tw);
+  plot(X+CW,Y,215,230,255,tw*.55);plot(X-CW,Y,215,230,255,tw*.55);plot(X,Y+CH,215,230,255,tw*.55);plot(X,Y-CH,215,230,255,tw*.55);
+  if(S.big[i]){plot(X+2*CW,Y,215,230,255,tw*.3);plot(X-2*CW,Y,215,230,255,tw*.3);plot(X,Y+2*CH,215,230,255,tw*.3);plot(X,Y-2*CH,215,230,255,tw*.3)}
+ }
+ for(let i=0;i<900;i++)P(S.dx[i],S.dy[i],-40,215,230,255,.1+.12*M.pow(M.sin(t*WT*9+S.dph[i]),2));
+ for(let i=0;i<5000;i++){const c=S.nc[i];P(S.nx[i],S.ny[i],-42,c[0],c[1],c[2],.05+.03*M.sin(t*WT*2+S.nph[i]))}
+ // corona
+ occ=[moonD];
+ const cor=.55+1.1*cv+.9*f+.8*fl,ext=1+1.1*cv;
+ for(let i=0;i<4200;i++){
+  const u=S.cu[i],a=S.cang[i]+.05*M.sin(t*S.cwf[i]+S.cph[i]),r=RS*(1.03+u*1.9*ext);
+  let cr=255,cg=225*(1-u)+150*u,cb=150*(1-u)+60*u;
+  cr=cr*(1-.6*cv)+225*.6*cv;cg=cg*(1-.6*cv)+225*.6*cv;cb=cb*(1-.6*cv)+255*.6*cv;
+  P(sc[0]+r*M.cos(a),r*M.sin(a),ZS,cr,cg,cb,.5*cor*M.pow(1-u,2.2)*(.55+.45*M.sin(t*S.cwf2[i]+S.cph[i])));
+ }
+ // Sol
+ let a=WT*t,c=M.cos(a),sn=M.sin(a);
+ for(let i=0;i<S.n;i++){
+  const x=S.sd[3*i],y=S.sd[3*i+1],z=S.sd[3*i+2],xr=c*x+sn*z,nz=-sn*x+c*z;if(nz<=.03)continue;
+  const gran=.5+.5*M.sin(11*S.slo[i]+2.5*M.sin(7*S.sla[i]+WT*6*t)+WT*4*t),sb=nz*(.46+.34*gran)*(1+.6*fl),k=M.pow(CL(nz,0,1),.9);
+  P(xr*RS+sc[0],y*RS,nz*RS+ZS,SUN_CORE[0]*k+SUN_LIMB[0]*(1-k),SUN_CORE[1]*k+SUN_LIMB[1]*(1-k),SUN_CORE[2]*k+SUN_LIMB[2]*(1-k),sb);
+ }
+ // Luna
+ occ=[];a=-WT*t;c=M.cos(a);sn=M.sin(a);
+ let Lx=sc[0]-mc[0],Ly=0,Lz=sc[2]-mc[2];const ll=M.hypot(Lx,Lz);Lx/=ll;Lz/=ll;
+ const back=M.max(0,-Lz);
+ for(let i=0;i<S.n;i++){
+  const x=S.md[3*i],y=S.md[3*i+1],z=S.md[3*i+2],xr=c*x+sn*z,nz=-sn*x+c*z;if(nz<=.03)continue;
+  const lam=CL(xr*Lx+nz*Lz,0,1),mcr=S.mcr[i],rim=nz*M.pow(1-nz,2)*back*(.3+.7*cv)*1.6,lit=nz*(.045+.58*lam*mcr)+rim,rw=CL(rim*5,0,1);
+  const mk=.7+.3*mcr,mr=MOON_C[0]*mk*(1-rw)+255*rw,mg=MOON_C[1]*mk*(1-rw)+220*rw,mbb=MOON_C[2]*mk*(1-rw)+160*rw;
+  const sw=.5+.5*M.sin(3*S.mlo[i]+2*S.mla[i]+WT*3*t),sh=.35*M.max(0,M.sin(5*S.mlo[i]-WT*5*t));
+  let r2=GOLD[0]*sw+BLUE[0]*(1-sw),g2=GOLD[1]*sw+BLUE[1]*(1-sw),b2=GOLD[2]*sw+BLUE[2]*(1-sw);
+  r2+=(255-r2)*sh;g2+=(255-g2)*sh;b2+=(255-b2)*sh;
+  const emis=nz*.55*(.7+.3*M.sin(6*S.mlo[i]-WT*5*t))*(1+1.3*fl),mb=(1-f)*lit+f*emis;
+  P(xr*Rm+mc[0],y*Rm,nz*Rm+mc[2],mr*(1-f)+r2*f,mg*(1-f)+g2*f,mbb*(1-f)+b2*f,mb);
+ }
+ // fusion
+ const cz=.5,CC=[GOLD,BLUE];
+ if(f>.01)for(let i=0;i<620;i++){
+  const th=S.oth[i]+S.ow[i]*t,r=S.or[i],tl=S.otl[i],col=CC[S.oc[i]];
+  P(M.cos(th)*r,M.sin(tl)*M.sin(th)*r*.6,M.sin(th)*r*M.cos(tl)+cz,col[0],col[1],col[2],.6*f*(.6+.4*M.sin(t*WT*14+S.oph[i])));
+ }
+ if(t>32.6&&t<BURST){
+  const e=(t-32.6)/(BURST-32.6),bb=.7*M.sqrt(M.sin(M.PI*e));
+  for(let i=0;i<800;i++){const uu=(S.inph[i]+e*1.3)%1,r=9*M.pow(1-uu,2)+.3,col=CC[S.inc[i]];
+   P(S.ind[3*i]*r,S.ind[3*i+1]*r,S.ind[3*i+2]*r+cz,col[0],col[1],col[2],bb*uu)}
+ }
+ if(t>=BURST){
+  const age=t-BURST,RC=[[255,225,130],[140,200,255],[255,255,255]];
+  for(let k=0;k<3;k++){const a_=age-k*.5;if(a_>0&&a_<2.4){const rr=1.8+a_*4.2,br=M.pow(1-a_/2.4,1.5),rc=RC[k];
+   for(let i=0;i<300;i++){const g=S.rg[i];P(rr*M.cos(g),rr*M.sin(g)*.94,rr*M.sin(g)*.34+cz,rc[0],rc[1],rc[2],br)}}}
+  const d=(1-M.exp(-1.4*age))/1.4,SC=[[255,255,255],GOLD,BLUE];
+  for(let i=0;i<1100;i++){if(age>=S.spl[i])continue;const uu=age/S.spl[i],v=S.spv[i]*d,col=SC[S.spc[i]];
+   P(S.spd[3*i]*v,S.spd[3*i+1]*v,S.spd[3*i+2]*v+cz,col[0],col[1],col[2],M.pow(1-uu,1.3)*(.65+.35*M.sin(age*30+S.spph[i])))}
+ }
+ // rasterizado ASCII
+ const gr=M.floor(255*fl*.2),gg=M.floor(235*fl*.2),gb=M.floor(200*fl*.2);
+ for(let i=0;i<px.length;i+=4){px[i]=M.min(255,1+gr);px[i+1]=M.min(255,2+gg);px[i+2]=M.min(255,7+gb);px[i+3]=255}
+ for(let k=0;k<N;k++){
+  const I=AI[k];if(I<=.03)continue;
+  const gid=M.min(8,M.floor(9*(1-M.exp(-.9*I)))),vb=CL(.45+.55*M.min(1,I*.9),0,1),wh=CL((I-3)/3,0,1)*.6;
+  let r=AR[k]/I*vb,g=AG[k]/I*vb,b=AB[k]/I*vb;
+  r+=(255-r)*wh;g+=(255-g)*wh;b+=(255-b)*wh;
+  const gl=GL[gid],x0=(k%COLS)*CW,y0=M.floor(k/COLS)*CH;
+  for(let yy=0;yy<CH;yy++)for(let xx=0;xx<CW;xx++){
+   const m=gl[yy*CW+xx]?256:52,o=((y0+yy)*W+x0+xx)*4;
+   px[o]=M.min(255,((r*m)>>8)+1+gr);px[o+1]=M.min(255,((g*m)>>8)+2+gg);px[o+2]=M.min(255,((b*m)>>8)+7+gb);
+  }
+ }
+ ctx.putImageData(imgd,0,0);
+}
+
+// ---------- audio ----------
+function lp(x,k){const n=x.length,o=new Float32Array(n);let s=0;for(let i=0;i<k;i++)s+=x[i%n];for(let i=0;i<n;i++){o[i]=s/k;s+=x[(i+k)%n]-x[i]}return o}
+function buildAudio(){
+ const ra=mb32(5),rg=()=>M.sqrt(-2*M.log(1-ra()))*M.cos(PI2*ra()),n=T*SR,L=new Float32Array(n),R=new Float32Array(n);
+ const q=f=>M.max(1,M.round(f*T))/T,pg=p=>[M.cos((p+1)*M.PI/4),M.sin((p+1)*M.PI/4)];
+ const put=(sig,t0,pan,gain)=>{const i0=M.round(t0*SR)%n,[gl,gr]=pg(pan);for(let j=0;j<sig.length;j++){const i=(i0+j)%n,v=sig[j]*gain;L[i]+=v*gl;R[i]+=v*gr}};
+ const bell=(f,dur=.3)=>{const m=(dur+1.6)*SR|0,o=new Float32Array(m);for(let j=0;j<m;j++){const x=j/SR,env=M.min(1,x*600)*M.exp(-x*2.6);o[j]=(M.sin(PI2*f*x)+.4*M.sin(2*PI2*f*x)*M.exp(-x*5)+.2*M.sin(PI2*3.01*f*x)*M.exp(-x*9))*env}return o};
+ const sp=new Float32Array(n),cv=new Float32Array(n),fu=new Float32Array(n),fl=new Float32Array(n);
+ for(let i=0;i<n;i++){const t=i/SR;sp[i]=sep(t)/S0;cv[i]=cover(t);fu[i]=fuse(t);fl[i]=flash(t)}
+ // dos tonos que convergen
+ const glide=(fr)=>{const ph=new Float64Array(n);let a=0;for(let i=0;i<n;i++){a+=fr(i);ph[i]=PI2*a/SR}
+  const err=ph[n-1]-PI2*M.round(ph[n-1]/PI2);for(let i=0;i<n;i++)ph[i]-=err*i/n;return ph};
+ const vib=i=>1+.003*M.sin(PI2*q(5)*i/SR);
+ [[i=>196*vib(i),-.85],[i=>196*(1+.26*sp[i])*vib(i),.85]].forEach(([fr,sgn])=>{
+  const ph=glide(fr);for(let i=0;i<n;i++){const amp=.05+.1*cv[i],sig=(M.sin(ph[i])+.45*M.sin(2*ph[i])+.2*M.sin(3*ph[i]))*amp,[gl,gr]=pg(sgn*sp[i]);L[i]+=sig*gl;R[i]+=sig*gr}});
+ // espacio profundo
+ const nz=new Float32Array(n);for(let i=0;i<n;i++)nz[i]=rg();const air=lp(nz,60);
+ for(let i=0;i<n;i++){const t=i/SR,d=(M.sin(PI2*q(49)*t)+.5*M.sin(PI2*q(98.5)*t+1))*(.06+.03*M.sin(PI2*q(.1)*t)),v=d+air[i]*1.1*(.5+.5*M.sin(PI2*q(.07)*t+2));L[i]+=v;R[i]+=v}
+ // acorde de fusion
+ const ch=[[98,.5],[146.8,.4],[196,.5],[246.9,.35],[293.7,.3],[440,.2],[587.3,.12]].map(([f,a],i)=>[q(f),a,i]);
+ for(let i=0;i<n;i++){if(fu[i]+fl[i]<.001)continue;const t=i/SR;let s=0;for(const[f,a,k]of ch)s+=a*M.sin(PI2*f*t+k);
+  const v=s*(fu[i]*.09+fl[i]*.08)*(1+.25*M.sin(PI2*q(.5)*t))*M.SQRT1_2;L[i]+=v;R[i]+=v}
+ // riser + estampido
+ let m=2*SR,x,r=new Float32Array(m);for(let i=0;i<m;i++)r[i]=rg();
+ const rl=lp(r,6),ri=new Float32Array(m);let acc=0;
+ for(let i=0;i<m;i++){x=i/SR;const e=M.pow(sm(x/2),2);acc+=200*M.exp(x*M.log(8)/2);ri[i]=(r[i]-rl[i])*e*.25+M.sin(PI2*acc/SR)*e*.15}
+ put(ri,BURST-2,0,1);
+ m=4*SR;const b0=new Float32Array(m);for(let i=0;i<m;i++)b0[i]=rg();const bl=lp(b0,40),bo=new Float32Array(m);
+ for(let i=0;i<m;i++){x=i/SR;bo[i]=.9*M.sin(PI2*(55*x+14*(1-M.exp(-5*x))))*M.exp(-x*1.1)+bl[i]*M.exp(-x*2)*3}
+ put(bo,BURST,0,1.3);
+ // campanitas
+ const sc=[392,440,523.3,587.3,659.3,784,880,1046.5];let tc=.4;
+ while(tc<T){const d=(tc>33&&tc<40)?.12:(tc>24&&tc<33)?.45:1.4;
+  if(tc<31||tc>33)put(bell(sc[M.floor(ra()*8)]*(ra()<.7?1:2)),tc,ra()*1.6-.8,d>1?.1:.13);
+  tc+=-M.log(1-ra())*d+.08}
+ let mx=0;for(let i=0;i<n;i++)mx=M.max(mx,M.abs(L[i]),M.abs(R[i]));
+ const th=M.tanh(1.5);for(let i=0;i<n;i++){L[i]=M.tanh(1.5*L[i]/mx*.95)/th*.9;R[i]=M.tanh(1.5*R[i]/mx*.95)/th*.9}
+ return[L,R];
+}
+
+// ---------- main ----------
+let AC,buf,src,gain,muted=false,paused=false,tt=0,last=performance.now();
+function aStop(){if(src){try{src.stop()}catch(e){}src=null}}
+function aPlay(){aStop();if(muted||!buf||!AC)return;src=AC.createBufferSource();src.buffer=buf;src.loop=true;src.connect(AC.destination);src.start(0,tt%T)}
+function reset(){tt=0;if(!paused)aPlay()}
+function togglePause(){paused=!paused;if(paused){if(AC)AC.suspend();aStop()}else{last=performance.now();if(AC)AC.resume();aPlay()}}
+addEventListener("keydown",e=>{const k=e.key.toLowerCase();if(k==" "){e.preventDefault();togglePause()}else if(k=="r")reset();else if(k=="m"){muted=!muted;muted?aStop():(!paused&&aPlay())}});
+cv_.addEventListener("click",togglePause);
+const cap=document.getElementById("cap");
+function frame(now){
+ requestAnimationFrame(frame);
+ const dt=(now-last)/1000;if(dt<1/31)return;last=now;
+ if(!paused)tt=(tt+M.min(dt,.2))%T;
+ render(tt,.1*M.sin(PI2*tt/T*2));
+ cap.style.opacity=sm((tt-37.5)/1.5)*(1-sm((tt-45)/2));
+}
+setTimeout(()=>{
+ build();
+ document.getElementById("msg").textContent="Sintetizando sonido...";
+ setTimeout(()=>{
+  const[L,R]=buildAudio();
+  AC=new(window.AudioContext||window.webkitAudioContext)({sampleRate:SR});
+  buf=AC.createBuffer(2,L.length,SR);buf.copyToChannel(L,0);buf.copyToChannel(R,1);
+  document.getElementById("msg").textContent="Listo";
+  const b=document.getElementById("go");b.disabled=false;
+  b.onclick=()=>{AC.resume();document.getElementById("ov").remove();last=performance.now();aPlay();requestAnimationFrame(frame)};
+ },30);
+},30);
+</script>
+</body>
+</html>
